@@ -27,6 +27,13 @@ int main()
 #define CHECK(value) do { if (!(value)) { std::fprintf(stderr, "line %d: %s\n", __LINE__, #value); ++failures; } } while (0)
  for (int locale = 0; locale < 7; ++locale) {
   CHECK(SeaFfaChat::language(SeaFfaChat::packs[locale].country, "bot") == locale);
+  for (const auto &cue : SeaFfaChat::reactions) {
+   const char *line = SeaFfaChat::reaction(cue.cue,locale,false);
+   CHECK(line && *line && strlen(line)<=90);
+  }
+  CHECK(!strcmp(SeaFfaChat::reaction("nade found you",locale,true),
+                SeaFfaChat::reaction("snowball found you",locale,false)));
+  CHECK(!SeaFfaChat::reaction("unrelated tactical call",locale,false));
   for (bool winter : {false,true}) for (bool scripted : {false,true}) {
    SeaFfaChat::Topic topic;
    topic.locale=locale; topic.snow=winter; topic.scripted=scripted;

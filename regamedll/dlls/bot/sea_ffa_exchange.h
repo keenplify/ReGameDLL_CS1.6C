@@ -35,6 +35,44 @@ static const char *const oldDemos[][9] = {
     {u8"还留着以前的demo吗？", u8"还剩几场", u8"有", u8"在古董硬盘里", u8"咱们首胜那场还在", u8"打空的就删了吧", u8"我那文件夹叫最终最终版", u8"我的都没起名", u8"按日期找呗"}
 };
 
+struct Reaction { const char *cue; const char *lines[7]; };
+static const Reaction reactions[] = {
+    {"got you back", {u8"bawi ako pre", u8"kebales juga", u8"trả được rồi", u8"dapat balas", u8"got you back lah", u8"ได้คืนละ", u8"这下扳回来了"}},
+    {"caught you again", {u8"ikaw na naman pre", u8"ketemu lu lagi", u8"lại gặp ông nữa", u8"jumpa kau lagi", u8"you again sia", u8"เจออีกแล้ว", u8"怎么又是你呀"}},
+    {"nade found you", {u8"sakto yung granada", u8"kena granat gw", u8"ăn lựu đạn rồi", u8"kena bom aku", u8"my nade found you lah", u8"ระเบิดถึงพอดี", u8"雷刚好落你那儿"}},
+    {"knife got you", {u8"naabot ka ng kutsilyo", u8"kena piso nih", u8"dao tới nơi rồi", u8"pisau sampai dulu", u8"knife faster lah", u8"มีดถึงก่อน", u8"这刀够得着"}},
+    {"you almost had me", {u8"konti na lang pre", u8"tipis banget itu", u8"suýt nữa là hạ được tui", u8"sikit lagi weh", u8"wah damn close", u8"เกือบไปแล้ว", u8"差一点就被你收了"}},
+    {"that nade got me", {u8"sapul ako ng granada", u8"kena granat deh", u8"tui dính lựu đạn", u8"aku kena bom tu", u8"wah that nade got me sia", u8"โดนระเบิดเต็มๆ", u8"这雷吃满了"}},
+    {"got knifed, fair", {u8"na-kutsilyo ako, ayos ah", u8"kena piso, jago juga", u8"bị dao hạ, chịu luôn", u8"kena pisau, padu weh", u8"kena knife, fair lah", u8"โดนมีด ยอมเลย", u8"被刀了，服了"}},
+    {"im getting cooked", {u8"ginigisa na ko dito", u8"gw dibantai terus", u8"tui lên bảng suốt", u8"asyik kena tapau", u8"i kena cooked sia", u8"โดนยับเลย", u8"我都快被打熟了"}},
+    {"still getting cooked", {u8"gisa pa rin ako pre", u8"masih jadi korban nih", u8"vẫn bị hành nè", u8"masih kena tapau", u8"still kena cooked leh", u8"ยังโดนยับอยู่", u8"还在挨揍呢"}},
+    {"still doing alright", {u8"ok pa ko pre", u8"masih aman lah", u8"vẫn ổn mà", u8"ok lagi ni", u8"still can lah", u8"ยังไหวอยู่", u8"还顶得住"}},
+    {"feeling good today", {u8"gaan ng kamay ko ngayon", u8"lagi enak aim gw", u8"hôm nay tay bén ghê", u8"aim menjadi hari ni", u8"today aim quite on sia", u8"วันนี้มือขึ้นแฮะ", u8"今天手感不错"}},
+    {"nice shot", {u8"gandang tira pre", u8"mantap tembakannya", u8"bắn hay đó", u8"cantik tembakan tu", u8"nice shot sia", u8"ยิงสวย", u8"这枪漂亮"}},
+    {"snowball found you", {u8"sapul ka ng niyebe", u8"kena bola salju tuh", u8"trúng bóng tuyết rồi", u8"kena bola salji tu", u8"snowball got you lah", u8"โดนก้อนหิมะแล้ว", u8"雪球砸中你啦"}},
+    {"that snowball got me", {u8"aray, sapul ng niyebe", u8"aduh kena salju", u8"ăn nguyên cục tuyết", u8"aduh kena salji", u8"wah snowball to the face sia", u8"โดนหิมะเต็มหน้า", u8"这雪球正中我脸"}},
+    {"lmao", {u8"tawang tawa ako pre", u8"wkwk ngakak", u8"cười xỉu", u8"lawak gila weh", u8"wah damn funny sia", u8"ขำเลย 555", u8"笑死我了"}},
+    {"gg", {u8"gg pre", u8"gg bro", u8"gg anh em", u8"gg weh", u8"gg lah", u8"จีจี", u8"打得好"}},
+    {"fair", {u8"pwede pre", u8"boleh juga", u8"cũng được", u8"boleh la", u8"can lah", u8"ได้อยู่", u8"行啊"}},
+    {"go on", {u8"tuloy mo pre", u8"lanjut dong", u8"kể tiếp đi", u8"sambung la", u8"go on leh", u8"เล่าต่อดิ", u8"接着说呗"}},
+    {"you reckon?", {u8"talaga ba pre?", u8"masa sih?", u8"thiệt hả?", u8"betul ke?", u8"sure boh?", u8"จริงดิ", u8"真的假的？"}},
+    {"rink gets your vote", {u8"rink pala trip mo", u8"milih rink ya", u8"chọn sân băng hả", u8"kau pilih gelanggang eh", u8"rink ah, steady", u8"เลือกลานน้ำแข็งสินะ", u8"你投冰场一票啊"}},
+    {"canal it is", {u8"kanal tayo kung ganun", u8"oke kanal aja", u8"vậy ra kênh nha", u8"jom ke terusan", u8"canal it is lor", u8"งั้นไปคลองกัน", u8"那就去运河吧"}},
+    {"hey", {u8"uy pre", u8"halo bro", u8"chào nha", u8"hai weh", u8"hello lah", u8"หวัดดี", u8"哈喽"}},
+    {"yes i'm a bot", {u8"oo, bot ako", u8"iya gw bot", u8"ừ tui là bot", u8"ya aku bot", u8"ya i'm a bot lah", u8"ใช่ เราเป็นบอต", u8"对，我是机器人"}},
+    {"i'm here", {u8"nandito ako", u8"gw di sini", u8"tui đây", u8"aku kat sini", u8"here lah", u8"อยู่นี่", u8"我在呢"}},
+    {"ping", {u8"%d ping, late ako pre", u8"ping %d, telat gw", u8"ping %d, trễ nhịp rồi", u8"ping %d, lambat weh", u8"%d ping, late sia", u8"ปิง %d ช้าไป", u8"延迟%d，慢半拍"}}
+};
+
+inline const char *reaction(const char *cue, int locale, bool snow) {
+    if (locale < 0 || locale >= 7) return nullptr;
+    if (snow && !std::strcmp(cue, "nade found you")) cue = "snowball found you";
+    if (snow && !std::strcmp(cue, "that nade got me")) cue = "that snowball got me";
+    for (const auto &row : reactions)
+        if (!std::strcmp(cue, row.cue)) return row.lines[locale];
+    return nullptr;
+}
+
 inline int language(const char *country, const char *name) {
     for (int i = 0; i < 7; ++i)
         if (std::strcmp(country, packs[i].country) == 0) return i;

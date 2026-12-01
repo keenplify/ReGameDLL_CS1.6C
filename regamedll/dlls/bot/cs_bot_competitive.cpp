@@ -75,6 +75,8 @@ struct Reply {
 };
 struct Slot {
 	int userId = 0;
+ int speechLocale = -1;
+ float nextLocaleLookup = 0;
 	float nextChat = 0;
 	float nextOrder = 0;
 	float nextPing = 0, nextComplaint = 0;
@@ -767,8 +769,43 @@ bool AnnouncePlan(CCSBot *bot,const char *line,bool opening) {
  }
  bot->Radio("%!MRAD_GO","#Go_go_go");return true;
 }
+bool SeaPublicFfa() {
+ if (!Ffa() || !Flag("competitive_public_ffa")) return false;
+ // The public worker labels its owned instances "SG | Winter FFA" or "SG | Molino FFA".
+ const char *label = CVAR_GET_STRING("competitive_public_label");
+ return label && (!strncmp(label, "SG |", 4) || !strncmp(label, "SEA |", 5));
+}
+
+int ExchangeLanguage(CCSBot *bot) {
+ auto &slot = State(bot);
+ if (slot.speechLocale >= 0 && gpGlobals->time < slot.nextLocaleLookup) return slot.speechLocale;
+ char dir[MAX_PATH], path[600], country[3] = {};
+ GET_GAME_DIR(dir);
+ Q_snprintf(path, sizeof(path), "%s/addons/amxmodx/data/16c_ai_bot_identity.txt", dir);
+ const char *name = STRING(bot->pev->netname);
+ if (FILE *file = fopen(path, "r")) {
+  char line[192], rosterName[32], code[3]; int slot;
+  while (fgets(line, sizeof(line), file)) {
+   if (sscanf(line, "%d %31s %*31s %2s", &slot, rosterName, code) == 3 &&
+       slot == bot->entindex()-1 && !strcmp(rosterName, name)) {
+    Q_strlcpy(country, code);
+    break;
+   }
+  }
+  fclose(file);
+ }
+ slot.speechLocale = SeaFfaChat::language(country, name);
+ slot.nextLocaleLookup = gpGlobals->time + (country[0] ? 60.0f : 10.0f);
+ return slot.speechLocale;
+}
+
 bool Speak(CCSBot *bot,CBasePlayer *listener,bool teamOnly,const char *line,bool tactical) {
- return bot && (listener || InitiatesChat(bot)) && Queue(bot,listener,teamOnly,line,tactical);
+ if (!bot || (!listener && !InitiatesChat(bot))) return false;
+ if (!tactical && !teamOnly && SeaPublicFfa()) {
+  const char *local = SeaFfaChat::reaction(line, ExchangeLanguage(bot), Flag("sw_toggle"));
+  if (local) line = local;
+ }
+ return Queue(bot,listener,teamOnly,line,tactical);
 }
 bool Banter(CCSBot *bot,CBasePlayer *subject,bool teamOnly,const char *line) {
  bool humanPresent=false;
@@ -779,7 +816,9 @@ bool Banter(CCSBot *bot,CBasePlayer *subject,bool teamOnly,const char *line) {
  if(subject){reply.subjectSlot=subject->entindex();reply.subject=Identity(subject);}
  // Fixed, mode-specific templates are seeded into the sidecar cache for free.
  // The queued line remains the fallback if no worker replies.
- AskAi(bot,nullptr,teamOnly,line,"banter",subject);
+ // The bridge has English templates for these cue keys. Keep an authored regional reply intact.
+ if (!SeaPublicFfa() || !SeaFfaChat::reaction(line, ExchangeLanguage(bot), Flag("sw_toggle")))
+  AskAi(bot,nullptr,teamOnly,line,"banter",subject);
  return true;
 }
 // Each row is one conversation. The response follows the second speaker's roster style.
@@ -835,32 +874,6 @@ bool CanExchange(CCSBot *bot) {
  return bot->IsAlive() && CombatTeam(bot) && !IsSilentSubstitute(bot) && !SimulatedAway(bot)
      && !bot->IsEnemyVisible() && !bot->IsAttacking() && bot->GetTimeSinceAttacked() >= 3;
 }
-bool SeaPublicFfa() {
- if (!Ffa() || !Flag("competitive_public_ffa")) return false;
- // The public worker labels its owned instances "SG | Winter FFA" or "SG | Molino FFA".
- const char *label = CVAR_GET_STRING("competitive_public_label");
- return label && (!strncmp(label, "SG |", 4) || !strncmp(label, "SEA |", 5));
-}
-
-int ExchangeLanguage(CCSBot *bot) {
- char dir[MAX_PATH], path[600], country[3] = {};
- GET_GAME_DIR(dir);
- Q_snprintf(path, sizeof(path), "%s/addons/amxmodx/data/16c_ai_bot_identity.txt", dir);
- const char *name = STRING(bot->pev->netname);
- if (FILE *file = fopen(path, "r")) {
-  char line[192], rosterName[32], code[3]; int slot;
-  while (fgets(line, sizeof(line), file)) {
-   if (sscanf(line, "%d %31s %*31s %2s", &slot, rosterName, code) == 3 &&
-       slot == bot->entindex()-1 && !strcmp(rosterName, name)) {
-    Q_strlcpy(country, code);
-    break;
-   }
-  }
-  fclose(file);
- }
- return SeaFfaChat::language(country, name);
-}
-
 bool StartExchange(CCSBot *speaker, bool regional, bool winter) {
  CBasePlayer *guest = nullptr;
  int guests = 0;
@@ -1035,7 +1048,8 @@ bool PingComplaint(CCSBot *bot,bool death) {
  int personality=bot->GetProfile()->GetAggression()<.35f?2:bot->GetProfile()->GetAggression()>.7f?1:0;
  auto mood=pingTemperamentForStyle(s.temperament,personality,style?style:"");
  if(!shouldComplainAboutPing(mood,s.ping,death,gpGlobals->time,s.nextComplaint,RANDOM_LONG(0,99)))return false;
- char line[80];Q_snprintf(line,sizeof(line),"%d ping, rough timing",s.ping);
+ const char *format = SeaPublicFfa() ? SeaFfaChat::reaction("ping", ExchangeLanguage(bot), false) : "%d ping, rough timing";
+ char line[80];Q_snprintf(line,sizeof(line),format,s.ping);
  if(!Queue(bot,nullptr,!death && !Ffa(),line))return false;
  s.nextComplaint=gpGlobals->time+RANDOM_FLOAT(90,150);pingComplaintNext=gpGlobals->time+30;return true;
 }
@@ -1881,6 +1895,19 @@ void Chat(CBasePlayer *speaker, bool teamOnly, const char *text)
    line=responses[row][turn++%3];
   }
  }
+ bool keepLocalQuip = false;
+ if (selected && !teamOnly && !tagalog && SeaPublicFfa()) {
+  const int locale = ExchangeLanguage(selected);
+  const char *local = SeaFfaChat::reaction(line, locale, Flag("sw_toggle"));
+  keepLocalQuip = local && (identity || greeting || Word(phrase,"gg") || Word(phrase,"lol") ||
+                             Word(phrase,"haha") || Word(phrase,"rink") || Word(phrase,"canal"));
+  if (!local && room) {
+   const char *style = ChatStyle(selected);
+   const char *cue = !strcmp(style,"talkative") ? "go on" : !strcmp(style,"rude") ? "you reckon?" : "fair";
+   local = SeaFfaChat::reaction(cue, locale, true);
+  }
+  if (local) line = local;
+ }
  if (room && selected && textChat.value && !IsSilentSubstitute(selected) && !SimulatedAway(selected)) {
   auto &pending=State(selected).reply;
   if (pending.active && pending.exchange>=0) pending.active=false;
@@ -1896,7 +1923,7 @@ void Chat(CBasePlayer *speaker, bool teamOnly, const char *text)
         && CompetitiveBotPolicy::SameRecipient(pending.subject,Identity(selected))) pending.active=false;
    }
   }
-		if (!identity) {
+		if (!identity && !keepLocalQuip) {
    char turn[97];
    if (answering) Q_snprintf(turn,sizeof(turn),"Q: %.40s A: %s",humanState.question,text);
    AskAi(selected,speaker,teamOnly,answering ? turn : text);
