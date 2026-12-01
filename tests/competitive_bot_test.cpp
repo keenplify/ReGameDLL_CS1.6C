@@ -1,5 +1,7 @@
 #include "competitive_site_camp.h"
 #include "sea_ffa_exchange.h"
+#include "competitive_death_chat.h"
+#include "competitive_chat_comeback.h"
 // SPDX-License-Identifier: MIT
 #include "competitive_policy.h"
 #include "competitive_peek.h"
@@ -25,6 +27,25 @@ int main()
 {
 	int failures = 0;
 #define CHECK(value) do { if (!(value)) { std::fprintf(stderr, "line %d: %s\n", __LINE__, #value); ++failures; } } while (0)
+ char score[64];
+ CHECK(!strcmp(CompetitiveChat::comeback("u guys suck",0,3,11,false,score), "is that why ur 3-11?"));
+ CHECK(!strstr(CompetitiveChat::comeback("u guys suck",0,11,3,false,score), "11-3"));
+ CHECK(!CompetitiveChat::comeback("ur dead",0,0,0,false,score));
+ CHECK(!strcmp(CompetitiveChat::comeback("ur dead",0,0,0,true,score), "you too :p"));
+ CHECK(!CompetitiveChat::comeback("awp mid",0,0,0,false,score));
+ for (unsigned i=0; i<16; ++i) {
+  CHECK(strstr(DeathChat::line("awp",true,i), "awp"));
+  CHECK(strstr(DeathChat::line("scout",false,i), "scout"));
+  CHECK(strstr(DeathChat::line("g3sg1",false,i), "auto sniper"));
+  CHECK(!strcmp(DeathChat::line("sg550",false,i), DeathChat::line("g3sg1",false,i)));
+  CHECK(strstr(DeathChat::line("grenade",true,i), "nade"));
+  CHECK(strstr(DeathChat::line("knife",false,i), "knife"));
+  CHECK(strstr(DeathChat::line("ak47",true,i), "headshot"));
+  CHECK(strstr(DeathChat::line("ak47",false,i), "ak"));
+  CHECK(strstr(DeathChat::line("deagle",false,i), "deag"));
+  CHECK(!strcmp(DeathChat::line("m3",false,i), DeathChat::line("xm1014",false,i)));
+  CHECK(!DeathChat::line("world",false,i));
+ }
  for (int locale = 0; locale < 7; ++locale) {
   CHECK(SeaFfaChat::language(SeaFfaChat::packs[locale].country, "bot") == locale);
   for (const auto &cue : SeaFfaChat::reactions) {

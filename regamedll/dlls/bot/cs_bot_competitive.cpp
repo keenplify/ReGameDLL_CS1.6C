@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Team phrase parser ported from keenplify/yapb-comms at 76b82b5 (MIT).
 #include "precompiled.h"
-#include "competitive_banter.h"
 #include "sea_ffa_exchange.h"
+#include "competitive_chat_comeback.h"
 #include "bhop_race.h"
 #include "bhop_training.h"
 #include "bhop_match.h"
@@ -59,8 +59,6 @@ struct Reply {
 	bool teamOnly = false;
 	bool tactical = false;
  bool conversational = false;
- int exchange = -1, exchangeTurn = 0;
- SeaFfaChat::Topic regionalTopic;
 	bool planAnnouncement = false;
  unsigned planRevision = 0;
  bool captainReply = false;
@@ -86,7 +84,6 @@ struct Slot {
 	Reply reply;
 };
 Slot slots[MAX_CLIENTS + 1];
-CasualBanterSchedule casualBanter;
 bool mobilityDecided[MAX_CLIENTS+1]={}, mobilityPreferred[MAX_CLIENTS+1]={};
 CompetitiveBotPolicy::RunGunWindow runGunWindows[MAX_CLIENTS+1];
 struct CoverPeek {
@@ -102,6 +99,7 @@ CoverPeek coverPeeks[MAX_CLIENTS+1];
 int buyRoles[MAX_CLIENTS+1] = {};
 bool eco[4] = {};
 float nextTeamChat[4] = {};
+float nextPublicComeback = 0;
 float nextTeamPing[4] = {};
 float nextComplaint[4] = {};
 float humanCaptainUntil[4]={},lastHumanChat[4]={};
@@ -817,191 +815,13 @@ bool Banter(CCSBot *bot,CBasePlayer *subject,bool teamOnly,const char *line) {
  // Fixed, mode-specific templates are seeded into the sidecar cache for free.
  // The queued line remains the fallback if no worker replies.
  // The bridge has English templates for these cue keys. Keep an authored regional reply intact.
- if (!SeaPublicFfa() || !SeaFfaChat::reaction(line, ExchangeLanguage(bot), Flag("sw_toggle")))
+ if (teamOnly && (!SeaPublicFfa() || !SeaFfaChat::reaction(line, ExchangeLanguage(bot), Flag("sw_toggle"))))
   AskAi(bot,nullptr,teamOnly,line,"banter",subject);
  return true;
 }
-// Each row is one conversation. The response follows the second speaker's roster style.
-// Openers stay neutral; quiet bots can answer once, talkative pairs can go four turns.
-struct WinterExchange {
- const char *opening, *normal, *quiet, *dry, *sweet, *rude, *talkative, *followup, *closing;
-};
-const WinterExchange winterExchanges[] = {
- {"rink or canal?", "canal for me", "rink", "whichever has railings", "both sound fun", "rink. easy choice", "canal, under the bridge", "i'd play either", "first to ten?"},
- {"did that bounce twice?", "off the door first", "twice", "door got an assist", "nice bank shot", "pure luck lol", "door then the stairs", "meant the first one", "keep the replay"},
- {"mittens or gloves?", "gloves, better grip", "gloves", "two oven mitts", "warm mittens please", "mittens are cursed", "gloves with hand warmers", "my fingers are toast", "trade you a warmer"},
- {"who packed these?", "probably the spawn guy", "no clue", "snowball department", "someone with cold hands", "whoever did owes me", "found a whole pile outside", "this one's all powder", "save it for close range"},
- {"lob over the rail?", "give it some height", "send it", "gravity has opinions", "you've got this", "just throw already", "aim above the far post", "ok that's pretty high", "watch the landing"},
- {"hot cocoa after?", "extra chocolate", "sure", "in this economy?", "i'll bring marshmallows", "better be hot", "yeah, big mug for me", "taking orders now", "put me down for two"},
- {"you hear that crunch?", "boots on fresh snow", "footsteps", "very stealthy snow", "love that sound", "yeah from miles away", "like walking on cornflakes", "there it goes again", "right by the steps"},
- {"best snow fort spot?", "behind those crates", "back corner", "indoors, ideally", "room for two here", "anywhere but mid", "stack it by the doorway", "needs a lookout", "i'll take first shift"},
- {"anyone keeping score?", "lost count ages ago", "nope", "snow is winning", "we're doing alright", "you sure you wanna know?", "counting bank shots only", "one more round then", "deal, last one"},
- {"how's my aim?", "bit to the left", "close", "wall looks terrified", "getting warmer", "poor wall", "try leading a little", "adjusting two pixels", "precision snowballing"},
- {"fresh tracks outside?", "straight down the lane", "two sets", "snow kept receipts", "tiny ones by spawn", "stop tracking me lol", "follow the zigzag ones", "ends at the corner", "mystery solved"},
- {"snowman needs a name", "call him frank", "bob", "unpaid goalie", "little frosty", "target practice", "captain snowboots obviously", "he needs a hat too", "dibs on the scarf"},
- {"lost my left glove", "check spawn", "by the steps", "it needed space", "i'll help look", "how'd you lose one?", "check inside your other glove", "found it in my pocket", "classic"},
- {"anyone good at sledding?", "steering's the hard part", "kinda", "trees always win", "i'll push!", "you'd hit the fence", "feet first, lean back", "i call front seat", "you steer then"},
- {"what's that whistle?", "wind through the fence", "just wind", "map's giving feedback", "sounds kinda nice", "your aim complaining", "heard it by the vent too", "same pitch again", "same note too"},
- {"my boots squeak", "mine do too", "heard that", "stealth upgrade", "little mouse boots!", "whole map knows", "left one's way louder", "only when i turn", "try turning right"},
- {"name my trick shot", "the snow hook", "the curl", "wide by design", "the little comet", "call it a miss", "the reverse mailbox", "writing that down", "royalties please"},
- {"ever catch snowflakes?", "on my sleeve", "sometimes", "too much paperwork", "the big ones!", "you have free time huh", "black gloves work best", "this one's a star", "quick before it melts"},
- {"my scarf keeps slipping", "double knot it", "tuck it in", "scarf wants out", "i'll hold the end", "skill issue scarf edition", "loop it under your collar", "there we go", "much better"},
- {"left or right stairs?", "take the left", "right", "whichever goes up", "i'll follow you", "pick one already", "right then cut across", "taking the scenic route", "meet you up top"},
- {"found a carrot", "snowman nose", "keep it", "loot table's wild", "give him a nose", "that's your loadout?", "save it for our snowman", "it's kinda crooked", "adds character"},
- {"how deep's the snow?", "ankle deep", "boots deep", "one missing shoe", "enough for snow angels", "jump in and check", "deeper by the fence", "testing with one foot", "keep the other dry"},
- {"ever play with a trackball?", "once at school", "once", "thumb day at the gym", "my dad had one", "that's cursed hardware", "had to clean the rollers", "mine collected crumbs", "free snack i guess"},
- {"someone stole my hat", "check the snowman", "look behind you", "hat changed teams", "borrow my spare", "even your hat left", "saw one on the railing", "that's my hat alright", "case closed"},
- {"good spot for an igloo?", "flat ground here", "by spawn", "planning permit first", "leave a little window", "build away from me", "behind the tall snowbank", "needs a tiny door", "duck on entry"},
- {"my chair keeps rolling", "lock the wheels", "rug helps", "new movement tech", "careful there", "brake with your feet", "mine rolls on every flick", "moving my mouse less", "chair nerf incoming"},
- {"pick a snow day song", "something slow", "lofi", "freezer hum", "the sleigh bell one", "anything but bells", "old menu music on loop", "i'll hum it", "wrong key already"},
- {"who drew that penguin?", "looks like chalk", "was me", "local wildlife", "it's adorable", "looks like a potato", "someone gave it eyebrows", "adding little feet", "now it can waddle"},
- {"one bounce challenge?", "off the floor?", "i'm in", "the floor accepts", "that sounds fun", "bet you miss", "corner banks count too?", "floor shots count", "house rules then"},
- {"found a frozen puddle", "watch your step", "slippery", "free skating lesson", "hold my sleeve", "don't faceplant", "slide past it sideways", "nearly stuck the landing", "judges give it six"},
- {"you keep old demos?", "a few classics", "some", "on a fossil drive", "saved our first win", "delete your whiffs", "got a folder called final_final", "mine are all untitled", "sort by embarrassment"},
- {"what's in the thermos?", "black tea", "coffee", "room temperature regret", "apple cider", "better not be soup", "peppermint hot chocolate", "smells like cinnamon", "secret ingredient"},
- {"what's a snowball worth?", "two pinecones", "a button", "market's frozen", "first one's free", "yours? nothing", "depends on the packing", "i've got pocket lint", "deal of the day"},
- {"best winter snack?", "warm pretzel", "cookies", "unfrozen bread", "fresh gingerbread", "anything but raisins", "toast with way too much butter", "break after this?", "saving you a seat"},
- {"my mousepad's sliding", "put cloth under it", "tape it", "second ice rink", "got spare tape here", "your desk has recoil", "mine did that on glass", "fixed it with a book", "hardcover buff"},
- {"found one tiny ski", "check for another", "just one?", "mouse commute", "for a little penguin!", "that's a popsicle stick", "build a little ski lift", "needs a matching pole", "toothpick should work"}
-};
-bool usedExchange[ARRAYSIZE(winterExchanges)] = {};
-
 const char *ChatStyle(CCSBot *bot) {
  const char *style = g_engfuncs.pfnInfoKeyValue(GET_INFO_BUFFER(bot->edict()), "_16c_style");
  return style ? style : "";
-}
-bool CanExchange(CCSBot *bot) {
- return bot->IsAlive() && CombatTeam(bot) && !IsSilentSubstitute(bot) && !SimulatedAway(bot)
-     && !bot->IsEnemyVisible() && !bot->IsAttacking() && bot->GetTimeSinceAttacked() >= 3;
-}
-bool StartExchange(CCSBot *speaker, bool regional, bool winter) {
- CBasePlayer *guest = nullptr;
- int guests = 0;
- for (int i=1; i<=gpGlobals->maxClients; ++i) {
-  auto *p=Player(i);
-  if (p && !p->IsBot() && CanHear(speaker,p,false) && RANDOM_LONG(1,++guests)==1) guest=p;
- }
- CCSBot *partner = nullptr;
- int candidates = 0;
- for (int i=1; i<=gpGlobals->maxClients; ++i) {
-  auto *player = Player(i);
-  if (!player || player==speaker || !player->IsBot()) continue;
-  auto *bot = static_cast<CCSBot *>(player);
-  if (!CanExchange(bot) || State(bot).reply.active || gpGlobals->time<State(bot).nextChat) continue;
-  if (RANDOM_LONG(1,++candidates)==1) partner=bot;
- }
- if (!partner && !guest) return false;
- int topic=-1, available=0;
- SeaFfaChat::Topic local;
- char localized[91];
- const char *opening;
- if (regional) {
-  local.locale = ExchangeLanguage(speaker);
-  local.snow = winter;
-  local.scripted = RANDOM_LONG(0,3) == 0;
-  const int count = winter ? ARRAYSIZE(SeaFfaChat::winter) : ARRAYSIZE(SeaFfaChat::classic);
-  const int split = 12; // Compare two maps or two weapons, never one of each.
-  const int begin = !winter && RANDOM_LONG(0,1) ? split : 0;
-  const int end = !winter && begin == 0 ? split : count;
-  local.first = RANDOM_LONG(begin, end-1);
-  local.second = RANDOM_LONG(begin, end-2);
-  if (local.second >= local.first) ++local.second;
-  if (!local.render(0, localized)) return false;
-  opening = localized;
-  topic = 0;
- } else {
-  for (int i=0; i<int(ARRAYSIZE(winterExchanges)); ++i)
-   if (!usedExchange[i] && RANDOM_LONG(1,++available)==1) topic=i;
-  if (topic<0) return false;
-  opening = winterExchanges[topic].opening;
- }
- if (guest && (!partner || RANDOM_LONG(0,2)==0)) {
-  char name[64],line[91]; CleanName(guest,name);
-  if (strlen(name) + strlen(opening) + 2 < sizeof(line)) Q_snprintf(line,sizeof(line),"%s, %s",name,opening);
-  else Q_strlcpy(line,opening);
-  if (!Speak(speaker,guest,false,line,false)) return false;
-  State(speaker).reply.conversational=true;
-  if (!regional) usedExchange[topic]=true;
-  return true;
- }
- if (!Speak(speaker,nullptr,false,opening,false)) return false;
- if (!regional) usedExchange[topic]=true;
- auto &reply=State(speaker).reply;
- reply.regionalTopic=local;
- reply.exchange=topic;
- reply.subjectSlot=partner->entindex();
- reply.subject=Identity(partner);
- return true;
-}
-void ContinueExchange(CCSBot *speaker, const Reply &sent) {
- if (sent.exchange<0 || sent.exchangeTurn>=3 || Completed() || !roundChat.value || !textChat.value) return;
- auto *player=Player(sent.subjectSlot);
- if (!player || !player->IsBot() || !CompetitiveBotPolicy::SameRecipient(sent.subject,Identity(player))) return;
- auto *partner=static_cast<CCSBot *>(player);
- if (!CanExchange(partner) || !CanExchange(speaker) || TheCSBots()->IsBombPlanted()) return;
- const char *style=ChatStyle(partner);
- const auto &row=winterExchanges[sent.exchange];
- const char *line=row.followup;
- if (sent.exchangeTurn==0) {
-  line=row.normal;
-  if (!Q_strcmp(style,"quiet")) line=row.quiet;
-  else if (!Q_strcmp(style,"dry")) line=row.dry;
-  else if (!Q_strcmp(style,"sweet")) line=row.sweet;
-  else if (!Q_strcmp(style,"rude")) line=row.rude;
-  else if (!Q_strcmp(style,"talkative")) line=row.talkative;
- } else {
-  if (!Q_strcmp(ChatStyle(speaker),"quiet") || !Q_strcmp(style,"quiet")) return;
-  if (sent.exchangeTurn==2) {
-   if (Q_strcmp(style,"talkative") && Q_strcmp(ChatStyle(speaker),"talkative")) return;
-   line=row.closing;
-  }
- }
- char localized[91];
- if (sent.regionalTopic.locale >= 0) {
-  const int turn = sent.exchangeTurn == 0 ?
-      (!strcmp(style,"quiet") ? 2 : !strcmp(style,"dry") ? 3 : !strcmp(style,"sweet") ? 4 :
-       !strcmp(style,"rude") ? 5 : !strcmp(style,"talkative") ? 6 : 1) :
-      (sent.exchangeTurn == 1 ? 7 : 8);
-  if (!sent.regionalTopic.render(turn, localized)) return;
-  line = localized;
- }
- if (!Queue(partner,nullptr,false,line,false,true)) return;
- auto &reply=State(partner).reply;
- reply.regionalTopic=sent.regionalTopic;
- reply.exchange=sent.exchange;
- reply.exchangeTurn=sent.exchangeTurn+1;
- reply.subjectSlot=speaker->entindex();
- reply.subject=Identity(speaker);
- // Read the previous line before stopping to type a response.
- ScheduleTyping(reply,gpGlobals->time+RANDOM_FLOAT(2.5f,6.5f));
-}
-void MaintainCasualBanter() {
- if(!textChat.value || !roundChat.value || Completed() || !casualBanter.due(gpGlobals->time))return;
- bool humanPresent=false;
- for(int i=1;i<=gpGlobals->maxClients;++i){auto *p=Player(i);if(p && !p->IsBot() && CombatTeam(p)){humanPresent=true;break;}}
- if(!humanPresent || TheCSBots()->IsBombPlanted())return;
- for(int i=1;i<=gpGlobals->maxClients;++i){
-  auto *p=Player(i);if(!p || !p->IsBot() || !p->IsAlive())continue;
-  auto *bot=static_cast<CCSBot *>(p);
-  if(!InitiatesChat(bot) || SimulatedAway(bot) || bot->IsEnemyVisible() || bot->IsAttacking()
-     || bot->GetTimeSinceAttacked()<3 || State(bot).reply.active || gpGlobals->time<State(bot).nextChat)continue;
-  // Do not ask a model to escalate the tone. Normal Queue handles typing and mute/dead rules.
-  const bool winter = CVAR_GET_FLOAT("sw_toggle") == 1;
-  static char exchangeMap[64]={};
-  const char *map=STRING(gpGlobals->mapname);
-  if (Q_strcmp(exchangeMap,map)) { Q_strlcpy(exchangeMap,map); for(auto &used:usedExchange) used=false; }
-  const bool regional = SeaPublicFfa();
-  if ((winter || regional) && StartExchange(bot, regional, winter)) { casualBanter.sent(gpGlobals->time); break; }
-  if (regional) continue;
-  // Step through the fallback pool without repeating at each map start.
-  static unsigned fallbackIndex = unsigned(RANDOM_LONG(0, 65535));
-  if (Speak(bot, nullptr, false, casualBanterLine(fallbackIndex, winter), false)) {
-   fallbackIndex += 17;
-   casualBanter.sent(gpGlobals->time);
-   AskAi(bot, nullptr, false, winter ? "winter" : "classic", "passive");
-  }
-  break;
- }
 }
 bool ReactToSpree(CBasePlayer *player,int kills) {
  // An opponent praising a 3k reads like team chat in free-for-all.
@@ -1606,9 +1426,9 @@ bool PauseForTyping(CCSBot *bot)
 
 void Reset(bool preserveRaceNavigation)
 {
+ nextPublicComeback = 0;
  for(auto &peek:coverPeeks) peek=CoverPeek {};
 	LoadCallouts();
- casualBanter = CasualBanterSchedule {};
  pingComplaintNext=0;for(auto &time:nextSpreeChat)time=0;for(auto &team:placeNext)for(auto &time:team)time=0;
  for(auto &time:lastHumanChat)time=-100;
 	ResetGrenades(true);
@@ -1688,7 +1508,11 @@ void Frame()
 	if (change.ended) {
 		++roundSerial;
 		for (auto &state : slots) { state.reply.active = false; state.nextChat = 0; }
-		if (roundChat.value) { TeamLine(TERRORIST, "gg"); TeamLine(CT, "gg"); }
+		if (roundChat.value) {
+   const char *closing[] = {"gg", "gg", "wp", "gg wp", "ez", "gg fucking ez"};
+   TeamLine(TERRORIST, closing[RANDOM_LONG(0, ARRAYSIZE(closing)-1)]);
+   TeamLine(CT, closing[RANDOM_LONG(0, ARRAYSIZE(closing)-1)]);
+  }
 	}
 	MaintainBombRecovery();
 	MaintainSiteCamping();
@@ -1696,7 +1520,6 @@ void Frame()
 	if (change.greet) {
 		if (roundChat.value) { TeamLine(TERRORIST, "glhf"); TeamLine(CT, "glhf"); }
 	}
- MaintainCasualBanter();
  UpdateSpreeReactions();
 	for (int i = 1; i <= gpGlobals->maxClients; ++i) {
 		auto *p = Player(i);
@@ -1728,7 +1551,6 @@ void Frame()
 			|| (reply.subjectSlot && !CompetitiveBotPolicy::SameRecipient(reply.subject, Identity(Player(reply.subjectSlot))))
             || (reply.planAnnouncement && (!bot->IsAlive() || !openingPlans[bot->m_iTeam].deliver(gpGlobals->time-captainRoundStarted)
                 || reply.planRevision!=plans[bot->m_iTeam].revision || plans[bot->m_iTeam].leaderId!=GETPLAYERUSERID(bot->edict())))
-            || (reply.exchange>=0 && (Completed() || !roundChat.value || !textChat.value || !CanExchange(bot)))
             || (reply.aceReply && !IsRoundAce(Player(reply.subjectSlot)))
             || (reply.captainReply && !RoundTacticsAllowed())
             || (reply.tactical && Completed())) { reply.active = false; continue; }
@@ -1740,15 +1562,14 @@ void Frame()
 		reply.active = false;
 		SendSayMessage(bot, reply.teamOnly ? "say_team" : "say", reply.teamOnly,
 			reply.text, format, nullptr, !bot->IsAlive(), nullptr, false);
-  if (reply.exchange>=0) ContinueExchange(bot,reply);
   const bool asked = strchr(reply.text, '?') != nullptr;
-  if (reply.conversational || asked || reply.exchange>=0) {
+  if (reply.conversational || asked) {
    for (int i=1; i<=gpGlobals->maxClients; ++i) {
     auto *listener=Player(i);
     if (!listener || (human && listener!=human) || !CanHear(bot,listener,reply.teamOnly)) continue;
     auto &state=State(listener);
     state.partner={bot->entindex(), Identity(bot), Identity(listener), roundSerial, reply.teamOnly, gpGlobals->time+(asked ? 120.0f : 20.0f)};
-    Q_strlcpy(state.question, (asked || reply.exchange>=0) ? reply.text : "");
+    Q_strlcpy(state.question, asked ? reply.text : "");
    }
   }
   // Independent typing delays must not let an acknowledgement overtake its order.
@@ -1775,7 +1596,6 @@ void Chat(CBasePlayer *speaker, bool teamOnly, const char *text)
 		|| (speaker->pev->flags & (FL_FAKECLIENT | FL_PROXY))) return;
 	char phrase[97]; bool question = false;
 	if (!normalizeTeamPhrase(text, phrase, question)) return;
-	casualBanter.lastHuman=gpGlobals->time;
  lastHumanChat[speaker->m_iTeam]=gpGlobals->time;
  if (HumanCaptainCall(speaker,text)) return;
 	auto &humanState = State(speaker);
@@ -1852,22 +1672,24 @@ void Chat(CBasePlayer *speaker, bool teamOnly, const char *text)
  // Prefer a participant in the audible exchange. A queued tactical or human
  // reply always keeps its slot. An explicit name always keeps its recipient.
  if (!matches && selected && (IsSilentSubstitute(selected) || SimulatedAway(selected)
-     || (State(selected).reply.active && State(selected).reply.exchange<0))) {
+     || State(selected).reply.active)) {
   selected=nullptr;
   answering=false;
  }
- if (!selected && (room || identity || greeting || question || Word(phrase,"bot") || Word(phrase,"bots"))) {
-  int priority=0, count=0;
+ char scoreReply[64];
+ const bool publicBanter = !teamOnly && Ffa() && !Completed() && roundChat.value && textChat.value;
+ const unsigned quipRoll = publicBanter ? RANDOM_LONG(0,99) : 0;
+ const char *quip = publicBanter ? CompetitiveChat::comeback(phrase, quipRoll, int(speaker->pev->frags),
+     speaker->m_iDeaths, !speaker->IsAlive(), scoreReply) : nullptr;
+ if (quip && (gpGlobals->time < nextPublicComeback || quipRoll >= 50)) return;
+ if (!selected && (quip || room || identity || greeting || question || Word(phrase,"bot") || Word(phrase,"bots"))) {
+  int count=0;
   for (int i=1;i<=gpGlobals->maxClients;++i) {
    auto *p=Player(i);
    if (!p || !p->IsBot() || !CanHear(p,speaker,teamOnly)) continue;
    auto *b=static_cast<CCSBot *>(p);
    if (IsSilentSubstitute(b) || SimulatedAway(b)) continue;
-   const auto &pending=State(b).reply;
-   if (pending.active && !(room && pending.exchange>=0 && pending.exchangeTurn>0)) continue;
-   const int rank=pending.active ? 2 : 1;
-   if (rank<priority) continue;
-   if (rank>priority) { priority=rank; count=0; }
+   if (State(b).reply.active || (quip && (!InitiatesChat(b) || (!speaker->IsAlive() && b->IsAlive())))) continue;
    if (RANDOM_LONG(1,++count)==1) selected=b;
   }
  }
@@ -1876,8 +1698,6 @@ void Chat(CBasePlayer *speaker, bool teamOnly, const char *text)
  else if (greeting) line = tagalog ? "uy, kamusta" : "hey";
  else if (answering) {
   line = tagalog ? "sige" : "gotcha";
-  if (!Q_strcmp(humanState.question,"what map do you usually play?"))
-   line = Word(phrase,"dust") ? "dust is a classic" : "nice map pick";
  }
  if (room && selected && !identity && !greeting) {
   const char *style=ChatStyle(selected);
@@ -1895,6 +1715,21 @@ void Chat(CBasePlayer *speaker, bool teamOnly, const char *text)
    line=responses[row][turn++%3];
   }
  }
+ // Adjacent, different-speaker turns in 82+ turn CS2 chat logs.
+ // Keep these exact-message replies within the existing recipient selection.
+ if (quip && (!selected || !InitiatesChat(selected) || (!speaker->IsAlive() && selected->IsAlive()))) return;
+ const char *chatReply = quip;
+ if (selected) {
+  if (!strcmp(phrase, "ns")) {
+   const int roll = RANDOM_LONG(1,28);
+   chatReply = roll <= 21 ? "ty" : roll <= 26 ? "thx" : roll == 27 ? "thanks" : "tyty";
+  } else if (!strcmp(phrase, "nice shot")) {
+   const char *replies[] = {"thanks", "thanks", "ty", "thx"};
+   chatReply = replies[RANDOM_LONG(0,3)];
+  } else if (!strcmp(phrase, "wp")) {
+   chatReply = "ty";
+  }
+ }
  bool keepLocalQuip = false;
  if (selected && !teamOnly && !tagalog && SeaPublicFfa()) {
   const int locale = ExchangeLanguage(selected);
@@ -1908,22 +1743,13 @@ void Chat(CBasePlayer *speaker, bool teamOnly, const char *text)
   }
   if (local) line = local;
  }
- if (room && selected && textChat.value && !IsSilentSubstitute(selected) && !SimulatedAway(selected)) {
-  auto &pending=State(selected).reply;
-  if (pending.active && pending.exchange>=0) pending.active=false;
- }
+ if (chatReply) line = chatReply;
  if (selected && Queue(selected, speaker, teamOnly, line, false, answering || room)) {
+  if (quip) nextPublicComeback = gpGlobals->time + 20.0f;
   if (room) {
    ScheduleTyping(State(selected).reply,gpGlobals->time+RANDOM_FLOAT(1.5f,4.0f));
-   for (int i=1;i<=gpGlobals->maxClients;++i) {
-    auto *p=Player(i);
-    if (!p || !p->IsBot() || !CanHear(p,speaker,false)) continue;
-    auto &pending=State(p).reply;
-    if (pending.active && pending.exchange>=0 && pending.subjectSlot==selected->entindex()
-        && CompetitiveBotPolicy::SameRecipient(pending.subject,Identity(selected))) pending.active=false;
-   }
   }
-		if (!identity && !keepLocalQuip) {
+		if (!identity && !keepLocalQuip && !chatReply) {
    char turn[97];
    if (answering) Q_snprintf(turn,sizeof(turn),"Q: %.40s A: %s",humanState.question,text);
    AskAi(selected,speaker,teamOnly,answering ? turn : text);
@@ -1971,7 +1797,7 @@ void Event(GameEventType event, CBaseEntity *entity, CBaseEntity *other)
 		Queue(static_cast<CCSBot *>(entity), nullptr, true, "cover me", true);
 	if (event == EVENT_TERRORISTS_WIN || event == EVENT_CTS_WIN) {
 		TeamName winner = event == EVENT_TERRORISTS_WIN ? TERRORIST : CT;
-		if (RANDOM_LONG(1, 100) <= 35) TeamLine(winner, "nice");
+		if (RANDOM_LONG(1, 100) <= 35) TeamLine(winner, "wp");
 		if (RANDOM_LONG(1, 100) <= 35) TeamLine(winner == CT ? TERRORIST : CT, "nt");
 	}
 }

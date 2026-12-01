@@ -7,6 +7,7 @@
 #include "competitive_enemy_damage.h"
 #include "competitive_score_reaction.h"
 #include "competitive_spree.h"
+#include "competitive_death_chat.h"
 #include "competitive_arena_spread.h"
 #include "competitive_casual.h"
 #include "competitive_policy.h"
@@ -306,7 +307,7 @@ void UpdateTactics(CCSBot *b) {
  for(int i=1;i<=gpGlobals->maxClients;++i){auto &h=s.hits[i];auto *p=Player(i);if(h.estimate.ready(gpGlobals->time) && p && p->IsAlive() && GETPLAYERUSERID(p->edict())==h.id){char line[128];Q_snprintf(line,sizeof(line),"%s %s",STRING(p->pev->netname),h.estimate.label());if(Speak(b,nullptr,true,line,true))h.estimate.reportedTier=h.estimate.tier();}}
 
  int threshold=Ffa()?40:20;
- if(b->pev->frags>=threshold && int(b->pev->frags)/10>s.milestone && gpGlobals->time>=nextBanter){s.milestone=int(b->pev->frags)/10;const char *line=Ffa()?(b->m_iDeaths>b->pev->frags+2?"still getting cooked":"feeling good today"):(b->m_iDeaths>b->pev->frags+2?"need to regroup":"we're finding picks");if(Banter(b,nullptr,!Ffa(),line))nextBanter=gpGlobals->time+30;}
+ if(b->pev->frags>=threshold && int(b->pev->frags)/10>s.milestone && gpGlobals->time>=nextBanter){s.milestone=int(b->pev->frags)/10;const char *line=Ffa()?(b->m_iDeaths>b->pev->frags+2?"nt":"ez"):(b->m_iDeaths>b->pev->frags+2?"need to regroup":"we're finding picks");if(Banter(b,nullptr,!Ffa(),line))nextBanter=gpGlobals->time+30;}
  const bool paused=CSGameRules()->IsFreezePeriod() || CSGameRules()->m_iRoundWinStatus!=WINSTATUS_NONE || Busy(b);
  const bool roam=b->GetTask()==CCSBot::SEEK_AND_DESTROY || b->GetTask()==CCSBot::MOVE_TO_LAST_KNOWN_ENEMY_POSITION;
  const bool eligible=!paused && roam && !s.saving && !HasHumanOrder(b) && !b->IsBuying()
@@ -386,6 +387,17 @@ void TacticsEvent(GameEventType event,CBaseEntity *entity,CBaseEntity *other) {
     spree.pending.Kill(gpGlobals->time,!RoundTacticsAllowed());
    }
    if(killer->IsBot()){auto *b=static_cast<CCSBot *>(killer);auto &s=Get(b);++s.kills;if(gpGlobals->time>=s.nextCover){s.nextCover=gpGlobals->time+5;if(!Busy(b) && !HasHumanOrder(b) && RANDOM_LONG(0,99)<25)b->TryToHide(b->GetLastKnownArea(),2,300,false,true);}auto *w=b->GetActiveWeapon();if(!Ffa() && (victim->m_bKilledByGrenade || (w && w->m_iId==WEAPON_KNIFE)))Banter(b,victim,true,victim->m_bKilledByGrenade?"nade did the job":"knife work");}
+   if (victim->IsBot() && gpGlobals->time >= nextBanter && RANDOM_LONG(0,99) < 30) {
+    auto *deadBot = static_cast<CCSBot *>(victim);
+    const char *weapon = victim->GetKillerWeaponName(victim->GetLastInflictor(), killer->pev);
+    // Winter repurposes stock weapons for snowballs.
+    const bool snowball = CVAR_GET_FLOAT("sw_toggle") && (victim->m_bKilledByGrenade || !strcmp(weapon, "knife") || !strcmp(weapon, "grenade") || !strcmp(weapon, "hegrenade"));
+    const char *reaction = snowball ? nullptr :
+        DeathChat::line(weapon, victim->m_bHeadshotKilled, RANDOM_LONG(0,65535));
+    if (reaction && Banter(deadBot, nullptr, false, reaction)) nextBanter = gpGlobals->time + 30;
+    else if (!reaction && !killer->IsBot() && !PingComplaint(deadBot,true) && Speak(deadBot,nullptr,false,"wp"))
+     nextBanter = gpGlobals->time + 30;
+   }
    if(Ffa() && victim->IsBot()) {
     auto *deadBot=static_cast<CCSBot *>(victim);
     auto &dead=Get(deadBot);
@@ -396,16 +408,15 @@ void TacticsEvent(GameEventType event,CBaseEntity *entity,CBaseEntity *other) {
      auto &live=Get(liveBot);
      auto *weapon=liveBot->GetActiveWeapon();
      const char *line=nullptr;
-     if(live.lastKillerUserid==victimId)line="got you back";
-     else if(dead.lastKillerUserid==killerId)line="caught you again";
-     else if(victim->m_bKilledByGrenade)line="nade found you";
-     else if(weapon && weapon->m_iId==WEAPON_KNIFE)line="knife got you";
-     else if(killer->pev->health<=20)line="you almost had me";
+     if(live.lastKillerUserid==victimId)line="ez";
+     else if(dead.lastKillerUserid==killerId)line="ez";
+     else if(victim->m_bKilledByGrenade)line="lol";
+     else if(weapon && weapon->m_iId==WEAPON_KNIFE)line="ez";
+     else if(killer->pev->health<=20)line="nt";
      if(line && Banter(liveBot,victim,false,line))nextBanter=gpGlobals->time+35;
     }
     dead.lastKillerUserid=killerId;
    }
-   if(victim->IsBot() && !killer->IsBot() && gpGlobals->time>=nextBanter && !PingComplaint(static_cast<CCSBot *>(victim),true) && RANDOM_LONG(0,99)<30){nextBanter=gpGlobals->time+30;auto feeling=scoreFeeling(int(victim->pev->frags),victim->m_iDeaths);Speak(static_cast<CCSBot *>(victim),nullptr,false,victim->m_bKilledByGrenade?"that nade got me":(killer->m_pActiveItem && killer->m_pActiveItem->m_iId==WEAPON_KNIFE)?"got knifed, fair":feeling==ScoreFeeling::Struggling?"im getting cooked":feeling==ScoreFeeling::Confident?"still doing alright":"nice shot");}
   }
   if(!Ffa())for(int i=1;i<=gpGlobals->maxClients;++i){auto *p=Player(i);if(!p || !p->IsBot() || !p->IsAlive() || p->m_iTeam!=victim->m_iTeam)continue;auto *b=static_cast<CCSBot *>(p);if((b->pev->origin-victim->pev->origin).LengthSquared()>800*800 || !b->IsVisible(victim,true))continue;auto &s=Get(b);s.avoid=victim->pev->origin;s.avoidUntil=gpGlobals->time+15;s.nextSupport=gpGlobals->time+1.5f;}
  }
