@@ -1,0 +1,31 @@
+name: Competitive bots Windows x86
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: microsoft/setup-msbuild@v2
+      - name: Build and test Windows server
+        shell: pwsh
+        run: |
+          msbuild msvc/ReGameDLL.sln /m /p:Configuration=Tests /p:Platform=Win32 /p:PlatformToolset=v143
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & msvc/Tests/mp.exe
+          if ($LASTEXITCODE -notin 0,3) { exit $LASTEXITCODE }
+          msbuild msvc/ReGameDLL.sln /m /p:Configuration=Release /p:Platform=Win32 /p:PlatformToolset=v143
+      - uses: actions/upload-artifact@v4
+        with:
+          name: regamedll-competitive-windows-x86
+          path: msvc/Release/mp.dll
+          if-no-files-found: error
