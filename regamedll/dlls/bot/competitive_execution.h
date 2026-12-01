@@ -24,12 +24,18 @@ inline float FireTolerance(float range,bool sniper,bool early) {
 // Opening accuracy is per roster bot, independent of the lobby difficulty.
 inline bool HasRatedAim(int mmr) { return mmr>=0; }
 inline float OpeningDuration(int mmr) {
- if(!HasRatedAim(mmr))return 0.0f;
- // 1000 MMR baseline; each additional 1000 halves correction time.
- // Continuous scaling avoids artificial skill jumps at rating boundaries.
- // A small correction-time improvement, ramped in above 1100 MMR.
- const float boost=.03f*std::max(0.0f,std::min(1.0f,(float(mmr)-1100.0f)/50.0f));
- return std::max(.35f,std::min(3.2f,2.6f*std::pow(.5f,(float(mmr)-1000.0f)/1000.0f)*(1-boost)));
+ if (!HasRatedAim(mmr)) return 0.0f;
+ struct Anchor { int rating; float seconds; };
+ static constexpr Anchor anchors[] = {{1000, 2.5f}, {1600, 1.3f}, {2200, .8f}, {2500, .3f}};
+ // Interpolate in log time: equal rating gains within a segment remove an equal fraction of the delay.
+ for (unsigned i = 1; i < sizeof(anchors) / sizeof(anchors[0]); ++i) {
+  const auto &low = anchors[i - 1], &high = anchors[i];
+  if (mmr < high.rating) {
+   const float fraction = float(mmr - low.rating) / float(high.rating - low.rating);
+   return std::min(3.2f, low.seconds * std::pow(high.seconds / low.seconds, fraction));
+  }
+ }
+ return anchors[sizeof(anchors) / sizeof(anchors[0]) - 1].seconds;
 }
 // One roll per captain plan, never per frame. Unrated bots retain old behavior.
 inline float IndependentPlanChance(int mmr) {

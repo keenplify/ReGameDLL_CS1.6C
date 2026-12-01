@@ -501,11 +501,10 @@ weapon and enable its bot weapon category. A passing run prints
 
 Instance-owned BotProfile.db profiles accept `CompetitiveMMR`; the backend writes
 each roster bot's MMR, with unknown/invalid values represented by -1.
-Rated bots receive stable lateral opening aim error with correction time
-`clamp(2.6 * 0.5^((MMR - 1000) / 1000), 0.35, 3.2)` seconds. Each additional
-100 MMR reduces time by about 6.7% until a bound is reached: 1000 takes 2.6s,
-1500 about 1.84s, 2000 takes 1.3s, and 3000 takes 0.65s. This is a gameplay tuning
-curve, not a claim that MMR measures skill linearly. There is no 1300 cutoff.
+Rated bots start with a lateral aim error that fades linearly during acquisition.
+Correction takes 2.50 seconds at 1000 MMR, 1.30 at 1600, 0.80 at 2200,
+and 0.30 at 2500 and above. Between anchors the duration interpolates
+exponentially. Below 1000 the first segment extends to a maximum of 3.20 seconds.
 Ordinary guns can fire up to 12 degrees off their sampled aim point during this
 window after the existing reaction gate. Snipers retain their precise firing gate
 but receive the opening offset. Knives and grenades do not receive the offset.
@@ -588,11 +587,7 @@ open-space rifle movement; cover geometry and Windows runtime still need gamepla
 validation. The four CTest suites also pass. Existing instances retain their loaded DLL;
 new instances load the updated provider after deployment.
 
-## Gentle rated aim and captain-plan independence
-
-Native CS 1.6 rated bots correct their opening aim up to 3% sooner, ramping
-continuously from no change at 1100 MMR to the full change at 1150. Existing
-correction-time limits and lower-rating aim remain unchanged.
+## Captain-plan independence
 
 Captain plans roll one stable independent-route choice per bot per plan:
 20% at 1100 MMR, 30% at 1000, capped at 45% at 850 and below, tapering to

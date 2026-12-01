@@ -233,7 +233,7 @@ int main()
  for(int mmr:{0,1000,1300,1301,1500,2000,3000,10000}) {
   CHECK(CompetitiveExecution::HasRatedAim(mmr));
   const float duration=CompetitiveExecution::OpeningDuration(mmr);
-  CHECK(duration>=.35f && duration<=3.2f);
+  CHECK(duration>=.3f && duration<=3.2f);
   for(float range:{64.0f,500.0f,2000.0f}) {
    const float start=CompetitiveExecution::OpeningOffset(mmr,0,range);
    CHECK(start>=32 && start<=96);
@@ -251,17 +251,13 @@ int main()
   CHECK(CompetitiveExecution::OpeningOffset(mmr,0,500)==0);
   CHECK(CompetitiveExecution::OpeningFireTolerance(500,false,true,mmr)==CompetitiveExecution::FireTolerance(500,false,true));
  }
- CHECK(std::abs(CompetitiveExecution::OpeningDuration(1000)-2.6f)<.0001f);
- CHECK(std::abs(CompetitiveExecution::OpeningDuration(2000)-1.261f)<.0001f);
- for(int mmr:{0,500,1000,1100}) {
-  const float original=std::max(.35f,std::min(3.2f,2.6f*std::pow(.5f,(float(mmr)-1000)/1000)));
-  CHECK(std::abs(CompetitiveExecution::OpeningDuration(mmr)-original)<.0001f);
- }
- for(int mmr=1101;mmr<5000;++mmr) {
-  const float original=std::max(.35f,std::min(3.2f,2.6f*std::pow(.5f,(float(mmr)-1000)/1000)));
-  CHECK(CompetitiveExecution::OpeningDuration(mmr)<=original);
-  CHECK(CompetitiveExecution::OpeningDuration(mmr)>=original*.9699f);
- }
+ CHECK(CompetitiveExecution::OpeningDuration(-1)==0);
+ CHECK(CompetitiveExecution::OpeningDuration(0)==3.2f);
+ CHECK(CompetitiveExecution::OpeningDuration(1000)==2.5f);
+ CHECK(CompetitiveExecution::OpeningDuration(1600)==1.3f);
+ CHECK(CompetitiveExecution::OpeningDuration(2200)==.8f);
+ CHECK(CompetitiveExecution::OpeningDuration(2500)==.3f);
+ CHECK(std::abs(CompetitiveExecution::OpeningDuration(2350)-std::sqrt(.8f*.3f))<.0001f);
  CHECK(CompetitiveExecution::IndependentPlanChance(-1)==0);
  CHECK(CompetitiveExecution::IndependentPlanChance(1300)==0);
  CHECK(std::abs(CompetitiveExecution::IndependentPlanChance(1100)-.2f)<.0001f);
@@ -274,7 +270,7 @@ int main()
  CHECK(CompetitiveExecution::TakesIndependentRoute(1100,.19f,false,false));
  CHECK(!CompetitiveExecution::TakesIndependentRoute(1100,.21f,false,false));
  CHECK(CompetitiveExecution::OpeningDuration(0)==3.2f);
- CHECK(CompetitiveExecution::OpeningDuration(10000)==.35f);
+ CHECK(CompetitiveExecution::OpeningDuration(10000)==.3f);
  for(int mmr=0;mmr<10000;mmr+=100)
   CHECK(CompetitiveExecution::OpeningDuration(mmr+100)<=CompetitiveExecution::OpeningDuration(mmr));
  CHECK(std::abs(CompetitiveExecution::OpeningDuration(1300)-CompetitiveExecution::OpeningDuration(1301))<.002f);
