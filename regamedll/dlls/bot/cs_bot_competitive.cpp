@@ -1743,7 +1743,19 @@ void Chat(CBasePlayer *speaker, bool teamOnly, const char *text)
   }
   if (local) line = local;
  }
- if (chatReply) line = chatReply;
+ if (chatReply) {
+  line = chatReply;
+  if (!teamOnly && SeaPublicFfa()) {
+   const int locale = tagalog ? 0 : ExchangeLanguage(selected);
+   if (chatReply == scoreReply) {
+    const char *format = SeaFfaChat::reaction("score comeback", locale, false);
+    if (format) Q_snprintf(scoreReply,sizeof(scoreReply),format,int(speaker->pev->frags),speaker->m_iDeaths);
+   } else {
+    const char *local = SeaFfaChat::reaction(quip ? chatReply : "thanks", locale, false);
+    if (local) line = local;
+   }
+  }
+ }
  if (selected && Queue(selected, speaker, teamOnly, line, false, answering || room)) {
   if (quip) nextPublicComeback = gpGlobals->time + 20.0f;
   if (room) {
