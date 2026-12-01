@@ -2,6 +2,7 @@
 // Team phrase parser ported from keenplify/yapb-comms at 76b82b5 (MIT).
 #include "precompiled.h"
 #include "competitive_banter.h"
+#include "sea_ffa_exchange.h"
 #include "bhop_race.h"
 #include "bhop_training.h"
 #include "bhop_match.h"
@@ -59,6 +60,7 @@ struct Reply {
 	bool tactical = false;
  bool conversational = false;
  int exchange = -1, exchangeTurn = 0;
+ SeaFfaChat::Topic regionalTopic;
 	bool planAnnouncement = false;
  unsigned planRevision = 0;
  bool captainReply = false;
@@ -833,7 +835,33 @@ bool CanExchange(CCSBot *bot) {
  return bot->IsAlive() && CombatTeam(bot) && !IsSilentSubstitute(bot) && !SimulatedAway(bot)
      && !bot->IsEnemyVisible() && !bot->IsAttacking() && bot->GetTimeSinceAttacked() >= 3;
 }
-bool StartExchange(CCSBot *speaker) {
+bool SeaPublicFfa() {
+ if (!Ffa() || !Flag("competitive_public_ffa")) return false;
+ // The public worker labels its owned instances "SG | Winter FFA" or "SG | Molino FFA".
+ const char *label = CVAR_GET_STRING("competitive_public_label");
+ return label && (!strncmp(label, "SG |", 4) || !strncmp(label, "SEA |", 5));
+}
+
+int ExchangeLanguage(CCSBot *bot) {
+ char dir[MAX_PATH], path[600], country[3] = {};
+ GET_GAME_DIR(dir);
+ Q_snprintf(path, sizeof(path), "%s/addons/amxmodx/data/16c_ai_bot_identity.txt", dir);
+ const char *name = STRING(bot->pev->netname);
+ if (FILE *file = fopen(path, "r")) {
+  char line[192], rosterName[32], code[3]; int slot;
+  while (fgets(line, sizeof(line), file)) {
+   if (sscanf(line, "%d %31s %*31s %2s", &slot, rosterName, code) == 3 &&
+       slot == bot->entindex()-1 && !strcmp(rosterName, name)) {
+    Q_strlcpy(country, code);
+    break;
+   }
+  }
+  fclose(file);
+ }
+ return SeaFfaChat::language(country, name);
+}
+
+bool StartExchange(CCSBot *speaker, bool regional, bool winter) {
  CBasePlayer *guest = nullptr;
  int guests = 0;
  for (int i=1; i<=gpGlobals->maxClients; ++i) {
@@ -851,20 +879,42 @@ bool StartExchange(CCSBot *speaker) {
  }
  if (!partner && !guest) return false;
  int topic=-1, available=0;
- for (int i=0; i<int(ARRAYSIZE(winterExchanges)); ++i)
-  if (!usedExchange[i] && RANDOM_LONG(1,++available)==1) topic=i;
- if (topic<0) return false;
+ SeaFfaChat::Topic local;
+ char localized[91];
+ const char *opening;
+ if (regional) {
+  local.locale = ExchangeLanguage(speaker);
+  local.snow = winter;
+  local.scripted = RANDOM_LONG(0,3) == 0;
+  const int count = winter ? ARRAYSIZE(SeaFfaChat::winter) : ARRAYSIZE(SeaFfaChat::classic);
+  const int split = 12; // Compare two maps or two weapons, never one of each.
+  const int begin = !winter && RANDOM_LONG(0,1) ? split : 0;
+  const int end = !winter && begin == 0 ? split : count;
+  local.first = RANDOM_LONG(begin, end-1);
+  local.second = RANDOM_LONG(begin, end-2);
+  if (local.second >= local.first) ++local.second;
+  if (!local.render(0, localized)) return false;
+  opening = localized;
+  topic = 0;
+ } else {
+  for (int i=0; i<int(ARRAYSIZE(winterExchanges)); ++i)
+   if (!usedExchange[i] && RANDOM_LONG(1,++available)==1) topic=i;
+  if (topic<0) return false;
+  opening = winterExchanges[topic].opening;
+ }
  if (guest && (!partner || RANDOM_LONG(0,2)==0)) {
   char name[64],line[91]; CleanName(guest,name);
-  Q_snprintf(line,sizeof(line),"%.24s, %s",name,winterExchanges[topic].opening);
+  if (strlen(name) + strlen(opening) + 2 < sizeof(line)) Q_snprintf(line,sizeof(line),"%s, %s",name,opening);
+  else Q_strlcpy(line,opening);
   if (!Speak(speaker,guest,false,line,false)) return false;
   State(speaker).reply.conversational=true;
-  usedExchange[topic]=true;
+  if (!regional) usedExchange[topic]=true;
   return true;
  }
- if (!Speak(speaker,nullptr,false,winterExchanges[topic].opening,false)) return false;
- usedExchange[topic]=true;
+ if (!Speak(speaker,nullptr,false,opening,false)) return false;
+ if (!regional) usedExchange[topic]=true;
  auto &reply=State(speaker).reply;
+ reply.regionalTopic=local;
  reply.exchange=topic;
  reply.subjectSlot=partner->entindex();
  reply.subject=Identity(partner);
@@ -893,8 +943,18 @@ void ContinueExchange(CCSBot *speaker, const Reply &sent) {
    line=row.closing;
   }
  }
+ char localized[91];
+ if (sent.regionalTopic.locale >= 0) {
+  const int turn = sent.exchangeTurn == 0 ?
+      (!strcmp(style,"quiet") ? 2 : !strcmp(style,"dry") ? 3 : !strcmp(style,"sweet") ? 4 :
+       !strcmp(style,"rude") ? 5 : !strcmp(style,"talkative") ? 6 : 1) :
+      (sent.exchangeTurn == 1 ? 7 : 8);
+  if (!sent.regionalTopic.render(turn, localized)) return;
+  line = localized;
+ }
  if (!Queue(partner,nullptr,false,line,false,true)) return;
  auto &reply=State(partner).reply;
+ reply.regionalTopic=sent.regionalTopic;
  reply.exchange=sent.exchange;
  reply.exchangeTurn=sent.exchangeTurn+1;
  reply.subjectSlot=speaker->entindex();
@@ -917,7 +977,9 @@ void MaintainCasualBanter() {
   static char exchangeMap[64]={};
   const char *map=STRING(gpGlobals->mapname);
   if (Q_strcmp(exchangeMap,map)) { Q_strlcpy(exchangeMap,map); for(auto &used:usedExchange) used=false; }
-  if (winter && StartExchange(bot)) { casualBanter.sent(gpGlobals->time); break; }
+  const bool regional = SeaPublicFfa();
+  if ((winter || regional) && StartExchange(bot, regional, winter)) { casualBanter.sent(gpGlobals->time); break; }
+  if (regional) continue;
   // Step through the fallback pool without repeating at each map start.
   static unsigned fallbackIndex = unsigned(RANDOM_LONG(0, 65535));
   if (Speak(bot, nullptr, false, casualBanterLine(fallbackIndex, winter), false)) {

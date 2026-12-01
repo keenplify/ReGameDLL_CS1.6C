@@ -1,4 +1,5 @@
 #include "competitive_site_camp.h"
+#include "sea_ffa_exchange.h"
 // SPDX-License-Identifier: MIT
 #include "competitive_policy.h"
 #include "competitive_peek.h"
@@ -24,6 +25,20 @@ int main()
 {
 	int failures = 0;
 #define CHECK(value) do { if (!(value)) { std::fprintf(stderr, "line %d: %s\n", __LINE__, #value); ++failures; } } while (0)
+ for (int locale = 0; locale < 7; ++locale) {
+  CHECK(SeaFfaChat::language(SeaFfaChat::packs[locale].country, "bot") == locale);
+  for (bool winter : {false,true}) for (bool scripted : {false,true}) {
+   SeaFfaChat::Topic topic;
+   topic.locale=locale; topic.snow=winter; topic.scripted=scripted;
+   topic.first=winter ? 1 : 12; topic.second=winter ? 3 : 14;
+   for (int turn=0; turn<9; ++turn) {
+    char wire[91];
+    CHECK(topic.render(turn,wire));
+    CHECK(strlen(wire)>0 && strlen(wire)<=90);
+    if (!scripted && turn==0) CHECK(strstr(wire,winter ? "de_dust2_snow" : "AWP"));
+   }
+  }
+ }
  CHECK(CompetitiveBotPolicy::EconomyAllowed(false,0));
  CHECK(CompetitiveBotPolicy::EconomyAllowed(false,3));
  CHECK(!CompetitiveBotPolicy::EconomyAllowed(true,0));
