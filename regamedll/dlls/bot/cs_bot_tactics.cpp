@@ -183,10 +183,10 @@ CNavArea *ArenaHuntArea(CCSBot *b) {
   const Vector &point=*candidates[n]->GetCenter();float clearance=700;
   for(int i=1;i<=gpGlobals->maxClients;++i) {
    auto *p=Player(i);if(!p || p==b || !p->IsAlive() || p->m_iTeam!=b->m_iTeam)continue;
-   clearance=std::min(clearance,(point-p->pev->origin).Length2D());
+   clearance=std::min<float>(clearance,(point-p->pev->origin).Length2D());
    if(p->IsBot()) {
     auto *peer=static_cast<CCSBot *>(p);
-    if(peer->HasPath())clearance=std::min(clearance,(point-peer->GetPathEndpoint()).Length2D());
+    if(peer->HasPath())clearance=std::min<float>(clearance,(point-peer->GetPathEndpoint()).Length2D());
    }
   }
   scores[n]=arenaSpreadScore(clearance,(point-b->pev->origin).Length2D(),RANDOM_FLOAT(0,1));

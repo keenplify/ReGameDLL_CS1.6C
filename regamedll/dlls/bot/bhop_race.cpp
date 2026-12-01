@@ -479,7 +479,7 @@ bool CCSBot::UpdateBhopRace() {
             SERVER_PRINT(UTIL_VarArgs("BHOP_RACE speed_circle slot=%d radius=%.0f direction=%d\n",slot,r.orbitRadius,r.variant%2?1:-1));}
         const float direction=r.variant%2?1.0f:-1.0f;
         const float angle=std::atan2(pev->origin.y-r.orbitCenter.y,pev->origin.x-r.orbitCenter.x);
-        const float lead=std::max(.35f,std::min(.8f,pev->velocity.Length2D()*.25f/std::max(32.0f,r.orbitRadius)));
+        const float lead=std::max(.35f,std::min<float>(.8f,pev->velocity.Length2D()*.25f/std::max(32.0f,r.orbitRadius)));
         Vector target(r.orbitCenter.x+std::cos(angle+direction*lead)*r.orbitRadius,
             r.orbitCenter.y+std::sin(angle+direction*lead)*r.orbitRadius,r.orbitCenter.z-36);
         auto safe=[&](const Vector &point,float *descent=nullptr) {

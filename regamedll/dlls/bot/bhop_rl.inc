@@ -86,10 +86,10 @@ void RLObserve(RLState &rl,CBot *bot,float reward,bool done,const char *reason) 
     TraceResult floor,head;UTIL_TraceLine(p,p-Vector(0,0,128),ignore_monsters,bot->edict(),&floor);
     o[20]=floor.vecPlaneNormal.x*c+floor.vecPlaneNormal.y*s;o[21]=-floor.vecPlaneNormal.x*s+floor.vecPlaneNormal.y*c;
     UTIL_TraceHull(p,p+Vector(0,0,64),ignore_monsters,(bot->pev->flags&FL_DUCKING)?head_hull:human_hull,bot->edict(),&head);
-    o[22]=(head.fStartSolid||head.fAllSolid)?0:head.flFraction;o[23]=std::min(1.0f,goal.Length2D()/2048);
+    o[22]=(head.fStartSolid||head.fAllSolid)?0:head.flFraction;o[23]=std::min<float>(1.0f,goal.Length2D()/2048);
     const bool reached=!strcmp(reason,"reached");
-    const float length=std::max(64.0f,(rl.goal-rl.start).Length2D());
-    const float progress=std::max(0.0f,std::min(1.0f,1-goal.Length2D()/length));
+    const float length=std::max<float>(64.0f,(rl.goal-rl.start).Length2D());
+    const float progress=std::max(0.0f,std::min<float>(1.0f,1-goal.Length2D()/length));
     const int score=reached?100+int(100*std::max(0.0f,1-rl.steps/300.0f)):int(99*progress);
     if(RLViewer() && (int(bot->pev->frags)!=score || rl.steps==0 || done)){
         bot->pev->frags=score;
@@ -148,7 +148,7 @@ void RLViewFrame() {
     // across route lengths; once all finish, fastest success wins the view.
     for(int i=1;i<=32;++i){auto *p=UTIL_PlayerByIndex(i);const auto &state=rlView[i];
         if(!p || !p->IsBot() || !p->IsAlive() || GETPLAYERUSERID(p->edict())!=state.userid || (!state.active && !state.finished))continue;
-        const float length=std::max(64.0f,(state.goal-state.start).Length2D());
+        const float length=std::max<float>(64.0f,(state.goal-state.start).Length2D());
         const float progress=std::max(-1.0f,std::min(1.0f,1-state.previousDistance/length));
         const float score=state.active?10+progress:state.reached?5-state.steps*.001f:progress;
         if(score>best){best=score;target=p;}
